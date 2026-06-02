@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  image     String?
+  googleId  String?  @unique
+  createdAt DateTime @default(now())
+  posts     CommunityPost[]
+  reports   BorderReport[]
+  buddies   BuddyPost[]
+  carpools  CarpoolPost[]
+  expenses  Expense[]
+}
+
+model CommunityPost {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tag       String
+  content   String
+  lat       Float?
+  lng       Float?
+  location  String?
+  createdAt DateTime @default(now())
+}
+
+model BorderReport {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portCode  String
+  level     String
+  note      String?
+  lat       Float?
+  lng       Float?
+  createdAt DateTime @default(now())
+}
+
+model BuddyPost {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String
+  title       String
+  description String
+  venue       String?
+  peopleMax   Int      @default(4)
+  peopleNow   Int      @default(1)
+  lat         Float?
+  lng         Float?
+  location    String?
+  status      String   @default("open")
+  createdAt   DateTime @default(now())
+  joins       BuddyJoin[]
+}
+
+model BuddyJoin {
+  id        String   @id @default(cuid())
+  postId    String
+  post      BuddyPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime @default(now())
+  @@unique([postId, userId])
+}
+
+model CarpoolPost {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromPlace   String
+  toPlace     String
+  departAt    DateTime
+  seatsTotal  Int      @default(3)
+  seatsLeft   Int      @default(2)
+  note        String?
+  lat         Float?
+  lng         Float?
+  status      String   @default("open")
+  createdAt   DateTime @default(now())
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  amountCny   Float
+  amountHkd   Float
+  rate        Float
+  category    String?
+  tripLabel   String?
+  paidBy      String?
+  createdAt   DateTime @default(now())
+  splits      ExpenseSplit[]
+}
+
+model ExpenseSplit {
+  id         String  @id @default(cuid())
+  expenseId  String
+  expense    Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  personName String
+  shareCny   Float
+  shareHkd   Float
+  paid       Boolean @default(false)
+}
