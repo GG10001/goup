@@ -1,5 +1,6 @@
 import { readFile } from "fs/promises";
 import path from "path";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 const CPQ_VISITOR_URL =
@@ -112,6 +113,10 @@ async function loadQueueData() {
   return { visitor, resident, source: "cache" as const };
 }
 
+type BorderReportWithUser = Prisma.BorderReportGetPayload<{
+  include: { user: { select: { name: true } } };
+}>;
+
 export async function getBorderQueues() {
   const { visitor, resident, source } = await loadQueueData();
 
@@ -123,7 +128,7 @@ export async function getBorderQueues() {
       take: 50,
       include: { user: { select: { name: true } } },
     })
-    .catch(() => []);
+    .catch((): BorderReportWithUser[] => []);
 
   const ports = (Object.keys(PORTS) as PortCode[]).map((code) => {
     const v = visitor[code] ?? { arrQueue: 0, depQueue: 0 };
@@ -151,10 +156,16 @@ export async function getBorderQueues() {
       },
       level,
       levelLabel: levelLabel(level),
-      userReports: userReports
-        .filter((rep) => rep.portCode === code)
-        .slice(0, 5)
-        .map((rep) => ({
+      userReports: (() => {
+        const seen = new Set<string>();
+        const list: BorderReportWithUser[] = [];
+        for (const rep of userReports) {
+          if (rep.portCode !== code || seen.has(rep.userId)) continue;
+          seen.add(rep.userId);
+          list.push(rep);
+          if (list.length >= 5) break;
+        }
+        return list.map((rep) => ({
           level: rep.level,
           note: rep.note,
           author: rep.user.name ?? "用戶",
@@ -162,7 +173,8 @@ export async function getBorderQueues() {
             0,
             Math.floor((Date.now() - rep.createdAt.getTime()) / 60000),
           ),
-        })),
+        }));
+      })(),
       updatedAt: new Date().toISOString(),
       source:
         source === "live"
