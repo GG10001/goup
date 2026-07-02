@@ -1,18 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
-  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ChipPicker } from "@/components/ChipPicker";
+import { UiButton } from "@/components/UiButton";
 import { apiGet, apiPost } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { getCurrentCoords } from "@/lib/location";
+import {
+  HK_DEPARTURES,
+  SZ_DESTINATIONS,
+  SEAT_OPTIONS,
+  departTimeOptions,
+} from "@/lib/carpool-options";
+import {
+  alertError,
+  alertNeedLogin,
+  alertSuccess,
+} from "@/lib/feedback";
 import { colors } from "@/lib/theme";
 
 type BuddyPost = {
@@ -38,13 +51,25 @@ type Carpool = {
 };
 
 export default function BuddiesScreen() {
+  const router = useRouter();
   const { user } = useAuth();
   const [tab, setTab] = useState<"meal" | "carpool">("meal");
   const [meals, setMeals] = useState<BuddyPost[]>([]);
   const [carpools, setCarpools] = useState<Carpool[]>([]);
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
+  const [fromPlace, setFromPlace] = useState(HK_DEPARTURES[0]);
+  const [toPlace, setToPlace] = useState(SZ_DESTINATIONS[0]);
+  const [departIso, setDepartIso] = useState(departTimeOptions()[0]?.iso ?? "");
+  const [seats, setSeats] = useState("3");
+  const [carpoolNote, setCarpoolNote] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [submittingMeal, setSubmittingMeal] = useState(false);
+  const [submittingCarpool, setSubmittingCarpool] = useState(false);
+  const [joiningId, setJoiningId] = useState<string | null>(null);
+
+  const departOptions = departTimeOptions();
 
   const load = useCallback(async () => {
     const [m, c] = await Promise.all([
@@ -59,9 +84,19 @@ export default function BuddiesScreen() {
     load().finally(() => setLoading(false));
   }, [load]);
 
+  async function onRefresh() {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   async function createMeal() {
-    if (!user) return Alert.alert("請先登入");
+    if (!user) return alertNeedLogin(() => router.push("/login"));
     const coords = await getCurrentCoords();
+    setSubmittingMeal(true);
     try {
       await apiPost("/api/buddies", {
         type: "meal",
@@ -75,62 +110,79 @@ export default function BuddiesScreen() {
       setTitle("");
       setDesc("");
       await load();
-      Alert.alert("已發佈");
+      alertSuccess("已發佈", "飯搭子帖子已上線");
     } catch (e) {
-      Alert.alert("失敗", e instanceof Error ? e.message : "");
+      alertError("發佈失敗", e instanceof Error ? e.message : undefined);
+    } finally {
+      setSubmittingMeal(false);
     }
   }
 
   async function createCarpool() {
-    if (!user) return Alert.alert("請先登入");
+    if (!user) return alertNeedLogin(() => router.push("/login"));
+    if (!fromPlace || !toPlace || !departIso) {
+      alertError("請選擇出發地、目的地與出發時間");
+      return;
+    }
     const coords = await getCurrentCoords();
+    setSubmittingCarpool(true);
     try {
       await apiPost("/api/buddies", {
         type: "carpool",
-        title: "拼車",
-        description: desc || "北上拼車",
-        fromPlace: "香港",
-        toPlace: "深圳",
-        seatsTotal: 3,
+        title: `${fromPlace} → ${toPlace}`,
+        description: carpoolNote.trim() || "拼車",
+        fromPlace,
+        toPlace,
+        departAt: departIso,
+        seatsTotal: Number(seats) || 3,
         lat: coords?.lat,
         lng: coords?.lng,
       });
-      setDesc("");
+      setCarpoolNote("");
       await load();
-      Alert.alert("已發佈拼車");
+      alertSuccess("已發佈", "拼車帖子已上線");
     } catch (e) {
-      Alert.alert("失敗", e instanceof Error ? e.message : "");
+      alertError("發佈失敗", e instanceof Error ? e.message : undefined);
+    } finally {
+      setSubmittingCarpool(false);
     }
   }
 
   async function join(id: string) {
-    if (!user) return Alert.alert("請先登入");
+    if (!user) return alertNeedLogin(() => router.push("/login"));
+    setJoiningId(id);
     try {
       await apiPost(`/api/buddies/${id}/join`, {});
-      Alert.alert("已申請加入");
+      alertSuccess("已申請加入", "發起人會看到你的申請");
       await load();
     } catch (e) {
-      Alert.alert("無法加入", e instanceof Error ? e.message : "");
+      alertError("無法加入", e instanceof Error ? e.message : undefined);
+    } finally {
+      setJoiningId(null);
     }
   }
 
   return (
     <SafeAreaView style={styles.fill}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         <Text style={styles.title}>飯搭子 · 拼車</Text>
 
         <View style={styles.tabs}>
-          {(["meal", "carpool"] as const).map((t) => (
-            <Pressable
-              key={t}
-              style={[styles.tab, tab === t && styles.tabActive]}
-              onPress={() => setTab(t)}
-            >
-              <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
-                {t === "meal" ? "飯搭子" : "拼車"}
-              </Text>
-            </Pressable>
-          ))}
+          <UiButton
+            title="飯搭子"
+            variant={tab === "meal" ? "primary" : "outline"}
+            onPress={() => setTab("meal")}
+            style={styles.tabBtn}
+          />
+          <UiButton
+            title="拼車"
+            variant={tab === "carpool" ? "primary" : "outline"}
+            onPress={() => setTab("carpool")}
+            style={styles.tabBtn}
+          />
         </View>
 
         <View style={styles.compose}>
@@ -148,21 +200,50 @@ export default function BuddiesScreen() {
                 value={desc}
                 onChangeText={setDesc}
               />
-              <Pressable style={styles.btn} onPress={createMeal}>
-                <Text style={styles.btnText}>發佈飯搭子</Text>
-              </Pressable>
+              <UiButton title="發佈飯搭子" onPress={createMeal} loading={submittingMeal} />
             </>
           ) : (
             <>
+              <ChipPicker
+                label="出發地（香港）"
+                options={HK_DEPARTURES}
+                value={fromPlace}
+                onChange={setFromPlace}
+              />
+              <ChipPicker
+                label="目的地（深圳）"
+                options={SZ_DESTINATIONS}
+                value={toPlace}
+                onChange={setToPlace}
+              />
+              <ChipPicker
+                label="出發時間"
+                options={departOptions.map((o) => o.label)}
+                value={
+                  departOptions.find((o) => o.iso === departIso)?.label ??
+                  departOptions[0]?.label ??
+                  ""
+                }
+                onChange={(label) => {
+                  const hit = departOptions.find((o) => o.label === label);
+                  if (hit) setDepartIso(hit.iso);
+                }}
+              />
+              <ChipPicker
+                label="座位數（含司機）"
+                options={SEAT_OPTIONS}
+                value={seats}
+                onChange={setSeats}
+              />
+              <Text style={styles.noteLabel}>備註（可選）</Text>
               <TextInput
                 style={styles.input}
-                placeholder="路線說明、出發時間等"
-                value={desc}
-                onChangeText={setDesc}
+                placeholder="如：可帶行李、分攤過路費"
+                value={carpoolNote}
+                onChangeText={setCarpoolNote}
+                multiline
               />
-              <Pressable style={styles.btn} onPress={createCarpool}>
-                <Text style={styles.btnText}>發佈拼車</Text>
-              </Pressable>
+              <UiButton title="發佈拼車" onPress={createCarpool} loading={submittingCarpool} />
             </>
           )}
         </View>
@@ -175,11 +256,15 @@ export default function BuddiesScreen() {
               <Text style={styles.cardTitle}>{p.title}</Text>
               <Text style={styles.desc}>{p.description}</Text>
               <Text style={styles.meta}>
-                {p.author} · {p.peopleNow}/{p.peopleMax} 人 · {p.location ?? ""}
+                {p.author} · {p.peopleNow}/{p.peopleMax} 人
               </Text>
-              <Pressable style={styles.joinBtn} onPress={() => join(p.id)}>
-                <Text style={styles.joinText}>加入</Text>
-              </Pressable>
+              <UiButton
+                title="加入"
+                variant="outline"
+                onPress={() => join(p.id)}
+                loading={joiningId === p.id}
+                style={styles.joinBtn}
+              />
             </View>
           ))
         ) : (
@@ -206,16 +291,7 @@ const styles = StyleSheet.create({
   scroll: { padding: 16, paddingBottom: 32 },
   title: { fontSize: 24, fontWeight: "800", marginBottom: 12 },
   tabs: { flexDirection: "row", gap: 8, marginBottom: 16 },
-  tab: {
-    flex: 1,
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: colors.card,
-    alignItems: "center",
-  },
-  tabActive: { backgroundColor: colors.primary },
-  tabText: { fontWeight: "600" },
-  tabTextActive: { color: "#fff" },
+  tabBtn: { flex: 1 },
   compose: { backgroundColor: colors.card, borderRadius: 14, padding: 14, marginBottom: 16 },
   input: {
     borderWidth: 1,
@@ -224,13 +300,7 @@ const styles = StyleSheet.create({
     padding: 10,
     marginBottom: 8,
   },
-  btn: {
-    backgroundColor: colors.primary,
-    borderRadius: 10,
-    padding: 12,
-    alignItems: "center",
-  },
-  btnText: { color: "#fff", fontWeight: "700" },
+  noteLabel: { fontSize: 13, color: colors.muted, marginBottom: 6, fontWeight: "600" },
   card: {
     backgroundColor: colors.card,
     borderRadius: 14,
@@ -238,15 +308,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   cardTitle: { fontWeight: "700", fontSize: 16 },
-  desc: { marginTop: 6, color: colors.text, lineHeight: 20 },
+  desc: { marginTop: 6, lineHeight: 20 },
   meta: { color: colors.muted, fontSize: 12, marginTop: 8 },
-  joinBtn: {
-    marginTop: 10,
-    alignSelf: "flex-start",
-    backgroundColor: colors.bg,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  joinText: { color: colors.primary, fontWeight: "700" },
+  joinBtn: { marginTop: 10, alignSelf: "flex-start" },
 });

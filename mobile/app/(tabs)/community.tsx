@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { UiButton } from "@/components/UiButton";
 import { apiGet, apiPost } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { getCurrentCoords } from "@/lib/location";
+import {
+  alertError,
+  alertNeedLogin,
+  alertSuccess,
+} from "@/lib/feedback";
+import { saveCommunityDraft, loadCommunityDraft, clearCommunityDraft } from "@/lib/drafts";
 import { colors } from "@/lib/theme";
 
 type Post = {
@@ -27,12 +35,15 @@ type Post = {
 const TAGS = ["山姆", "火鍋", "商場", "口岸", "其他"];
 
 export default function CommunityScreen() {
+  const router = useRouter();
   const { user } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [tag, setTag] = useState(TAGS[0]);
   const [content, setContent] = useState("");
+  const [location, setLocation] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     const data = await apiGet<{ posts: Post[] }>("/api/community");
@@ -41,43 +52,88 @@ export default function CommunityScreen() {
 
   useEffect(() => {
     load().finally(() => setLoading(false));
+    loadCommunityDraft().then((d) => {
+      if (d) {
+        setTag(d.tag);
+        setContent(d.content);
+        if (d.location) setLocation(d.location);
+      }
+    });
   }, [load]);
+
+  useEffect(() => {
+    saveCommunityDraft(tag, content, location).catch(() => {});
+  }, [tag, content, location]);
 
   async function submit() {
     if (!user) {
-      Alert.alert("請先登入");
+      alertNeedLogin(() => router.push("/login"));
       return;
     }
-    if (!content.trim()) return;
+    if (!content.trim()) {
+      alertError("請輸入內容");
+      return;
+    }
 
     setSubmitting(true);
     try {
       const coords = await getCurrentCoords();
-      if (!coords) {
-        Alert.alert("需要定位", "請允許定位以自動標記發佈位置");
-        return;
-      }
-      await apiPost("/api/community", {
+      const body: {
+        tag: string;
+        content: string;
+        lat?: number;
+        lng?: number;
+        location?: string;
+      } = {
         tag,
         content: content.trim(),
-        lat: coords.lat,
-        lng: coords.lng,
-      });
+      };
+
+      if (coords) {
+        body.lat = coords.lat;
+        body.lng = coords.lng;
+      }
+      if (location.trim()) {
+        body.location = location.trim();
+      } else if (!coords) {
+        body.location = "深圳";
+      }
+
+      await apiPost("/api/community", body);
       setContent("");
+      setLocation("");
+      await clearCommunityDraft();
       await load();
-      Alert.alert("已發佈", "位置已根據 GPS 自動填寫");
+      alertSuccess(
+        "已發佈",
+        coords ? "位置已根據 GPS 自動填寫" : "已使用手動地點發佈",
+      );
     } catch (e) {
-      Alert.alert("發佈失敗", e instanceof Error ? e.message : "請檢查網絡與登入");
+      alertError("發佈失敗", e instanceof Error ? e.message : undefined);
     } finally {
       setSubmitting(false);
     }
   }
 
+  async function onRefresh() {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   return (
     <SafeAreaView style={styles.fill}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         <Text style={styles.title}>北上情報局</Text>
-        <Text style={styles.hint}>發佈時自動使用 GPS 位置，無需手動輸入</Text>
+        <Text style={styles.hint}>
+          分享即時情報；有 GPS 會自動標記，否則可手動填地點
+        </Text>
 
         <View style={styles.compose}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -100,21 +156,24 @@ export default function CommunityScreen() {
             onChangeText={setContent}
             multiline
           />
-          <Pressable
-            style={[styles.submit, submitting && styles.disabled]}
+          <TextInput
+            style={styles.locationInput}
+            placeholder="地點（選填），如：福田山姆、壹方城"
+            value={location}
+            onChangeText={setLocation}
+          />
+          <UiButton
+            title="發佈情報"
             onPress={submit}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.submitText}>發佈（GPS 定位）</Text>
-            )}
-          </Pressable>
+            loading={submitting}
+            disabled={!content.trim()}
+          />
         </View>
 
         {loading ? (
           <ActivityIndicator color={colors.primary} />
+        ) : posts.length === 0 ? (
+          <Text style={styles.empty}>暫無情報，成為第一個分享的人吧</Text>
         ) : (
           posts.map((p) => (
             <View key={p.id} style={styles.card}>
@@ -138,7 +197,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: 16, paddingBottom: 32 },
   title: { fontSize: 24, fontWeight: "800" },
-  hint: { color: colors.muted, marginBottom: 16, marginTop: 4 },
+  hint: { color: colors.muted, marginBottom: 16, marginTop: 4, lineHeight: 20 },
   compose: {
     backgroundColor: colors.card,
     borderRadius: 14,
@@ -163,16 +222,16 @@ const styles = StyleSheet.create({
     padding: 12,
     minHeight: 80,
     textAlignVertical: "top",
+    marginBottom: 8,
   },
-  submit: {
-    marginTop: 12,
-    backgroundColor: colors.primary,
+  locationInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: 10,
-    padding: 14,
-    alignItems: "center",
+    padding: 12,
+    marginBottom: 12,
   },
-  submitText: { color: "#fff", fontWeight: "700" },
-  disabled: { opacity: 0.7 },
+  empty: { textAlign: "center", color: colors.muted, marginTop: 24 },
   card: {
     backgroundColor: colors.card,
     borderRadius: 14,

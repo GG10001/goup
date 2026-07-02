@@ -65,16 +65,25 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.type === "carpool") {
+    const fromPlace = parsed.data.fromPlace?.trim();
+    const toPlace = parsed.data.toPlace?.trim();
+    if (!fromPlace || !toPlace) {
+      return NextResponse.json(
+        { error: "Invalid body", message: "請填寫出發地與目的地" },
+        { status: 400 },
+      );
+    }
+    const seatsTotal = parsed.data.seatsTotal ?? 3;
     const carpool = await prisma.carpoolPost.create({
       data: {
         userId: user.id,
-        fromPlace: parsed.data.fromPlace ?? "香港",
-        toPlace: parsed.data.toPlace ?? "深圳",
+        fromPlace,
+        toPlace,
         departAt: parsed.data.departAt
           ? new Date(parsed.data.departAt)
           : new Date(Date.now() + 3600000),
-        seatsTotal: parsed.data.seatsTotal ?? 3,
-        seatsLeft: (parsed.data.seatsTotal ?? 3) - 1,
+        seatsTotal,
+        seatsLeft: Math.max(0, seatsTotal - 1),
         note: parsed.data.description,
         lat: parsed.data.lat,
         lng: parsed.data.lng,

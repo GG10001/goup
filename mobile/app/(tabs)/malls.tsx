@@ -10,8 +10,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { apiGet } from "@/lib/api";
+import { apiGetCached } from "@/lib/api-cached";
+import { CACHE_TTL } from "@/lib/offline-cache";
 import { coordsQuery, getCurrentCoords } from "@/lib/location";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { colors } from "@/lib/theme";
 
 type Mall = {
@@ -30,15 +32,23 @@ export default function MallsScreen() {
   const [source, setSource] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const [fromCache, setFromCache] = useState(false);
+
   useEffect(() => {
     (async () => {
       const coords = await getCurrentCoords();
       try {
-        const data = await apiGet<{ malls: Mall[]; source: string }>(
+        const { data, fromCache: cached } = await apiGetCached<{
+          malls: Mall[];
+          source: string;
+        }>(
           `/api/malls${coordsQuery(coords?.lat, coords?.lng)}`,
+          "cache:malls",
+          CACHE_TTL.malls,
         );
         setMalls(data.malls);
         setSource(data.source);
+        setFromCache(cached);
       } catch {
         setMalls([]);
       } finally {
@@ -51,6 +61,7 @@ export default function MallsScreen() {
     <SafeAreaView style={styles.fill}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.title}>深圳熱門商場</Text>
+        <OfflineBanner visible={fromCache} />
         <Text style={styles.hint}>
           高德 POI 真實數據{source ? ` · ${source}` : ""} · 點擊查看地圖
         </Text>

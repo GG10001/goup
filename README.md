@@ -13,30 +13,44 @@ React Native **Expo** 客戶端（iOS / Android）+ Next.js **API only**（部�
 - 記帳與同行人分拆
 - Google 登入、App 內 WebView（eSIM / 購票不跳外部瀏覽器）
 
-## 本地開發
+## 本地開發（重要）
 
-### 1. API
+專案分兩部分：**根目錄 = API**，**`mobile/` = Expo App**。
+
+❌ **不要在根目錄執行** `npx expo start`（會報 `expo is not installed`）。
+
+### 終端 1 — API（必須先開）
 
 ```bash
 cd /Users/wong/Projects/cross-border-life
-cp .env.example .env.local
-# 編輯 .env.local：DATABASE_URL、AMAP_REST_KEY、Google OAuth
-npm install
-npm run db:push
-npm run db:seed
 npm run dev
 ```
 
-### 2. Expo（真機請把 API 改為電腦區網 IP）
+### 終端 2 — Expo App
 
 ```bash
-cd mobile
-npm install
-# mobile/.env：EXPO_PUBLIC_API_URL=http://192.168.x.x:3000
-npx expo start
+cd /Users/wong/Projects/cross-border-life
+npm run mobile
+# 等同：cd mobile && npx expo start
 ```
 
-## 高德地圖
+- **iOS 模擬器**：在 Expo 終端按 `i`
+- **Android 模擬器**：按 `a`
+- **真機**：用 Expo Go 掃 QR；API 會自動用與 QR 相同的 Mac IP（`EXPO_PUBLIC_API_PORT=3000`）
+
+也可在登入頁選 **「訪客繼續」** 先瀏覽，記帳/發佈情報需登入。
+
+### 若仍無法連 API
+
+1. 確認 `npm run dev` 已在跑（http://localhost:3000/api/health 應回 `{"ok":true}`)
+2. 真機與 Mac 須同一 Wi‑Fi
+3. 防火牆允許 3000 端口
+
+
+## App Store 初版
+
+完整上架步驟見 **[APP_STORE_RELEASE.md](../APP_STORE_RELEASE.md)**（離線策略、Vercel、EAS、Apple 審核）。
+
 
 - **切勿**在 React Native 內嵌 Web JS API（會出現 `USERKEY_PLAT_NOMATCH`）。
 - 服務端使用 `AMAP_REST_KEY` 調用 REST API；手機端用 `react-native-maps` + 靜態圖 API。

@@ -44,8 +44,9 @@ export async function GET() {
 const postSchema = z.object({
   tag: z.string(),
   content: z.string().min(1).max(500),
-  lat: z.number(),
-  lng: z.number(),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
+  location: z.string().max(120).optional(),
 });
 
 export async function POST(req: Request) {
@@ -59,18 +60,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const location = await reverseLocationName(
-    parsed.data.lat,
-    parsed.data.lng,
-  );
+  let location = parsed.data.location?.trim() || null;
+  let lat = parsed.data.lat;
+  let lng = parsed.data.lng;
+
+  if (lat != null && lng != null && !location) {
+    location = await reverseLocationName(lat, lng);
+  } else if (!location) {
+    location = "深圳";
+  }
 
   const post = await prisma.communityPost.create({
     data: {
       userId: user.id,
       tag: parsed.data.tag,
       content: parsed.data.content,
-      lat: parsed.data.lat,
-      lng: parsed.data.lng,
+      lat: lat ?? null,
+      lng: lng ?? null,
       location,
     },
   });

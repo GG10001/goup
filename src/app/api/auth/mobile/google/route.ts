@@ -4,6 +4,7 @@ import {
   findOrCreateGoogleUser,
   signMobileToken,
 } from "@/lib/mobile-session";
+import { serializeUser } from "@/lib/user-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +64,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        image: user.image,
-      },
+      user: serializeUser(user),
     });
   } catch (e) {
     console.error("google auth", e);

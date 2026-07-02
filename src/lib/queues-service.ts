@@ -92,7 +92,7 @@ async function fetchGuluStyle(): Promise<RestaurantQueue[]> {
   try {
     const res = await fetch(
       "https://api.gulu.com.hk/api/v1/restaurants?city=shenzhen",
-      { next: { revalidate: 300 } },
+      { cache: "no-store" },
     );
     if (!res.ok) return [];
     const data = (await res.json()) as {

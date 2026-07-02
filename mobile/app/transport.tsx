@@ -1,7 +1,13 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { apiGet } from "@/lib/api";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ListRow } from "@/components/ListRow";
+import { apiGetCached } from "@/lib/api-cached";
+import { CACHE_TTL } from "@/lib/offline-cache";
+import { STATIC_TRANSPORT } from "@/lib/static-fallback";
+import { alertError } from "@/lib/feedback";
+import { openInAppBrowser, openSystemBrowser } from "@/lib/open-browser";
 import { colors } from "@/lib/theme";
 
 type Link = { id: string; name: string; desc: string; url: string };
@@ -13,68 +19,81 @@ export default function TransportScreen() {
   const [links, setLinks] = useState<Link[]>([]);
   const [wallet, setWallet] = useState<Wallet[]>([]);
   const [esim, setEsim] = useState<Esim[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiGet<{
+    apiGetCached<{
       links: Link[];
       walletTips: Wallet[];
       esimLinks: Esim[];
-    }>("/api/transport").then((d) => {
-      setLinks(d.links);
-      setWallet(d.walletTips);
-      setEsim(d.esimLinks);
-    });
+    }>("/api/transport", "cache:transport", CACHE_TTL.transport)
+      .then((d) => {
+        setLinks(d.data.links);
+        setWallet(d.data.walletTips);
+        setEsim(d.data.esimLinks);
+      })
+      .catch(() => {
+        setLinks(STATIC_TRANSPORT.links);
+        setWallet(STATIC_TRANSPORT.walletTips);
+        setEsim(STATIC_TRANSPORT.esimLinks);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  function openInApp(url: string) {
-    router.push({
-      pathname: "/webview",
-      params: { url: encodeURIComponent(url) },
-    });
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <ActivityIndicator color={colors.primary} size="large" />
+        <Text style={styles.loadingText}>載入交通資料…</Text>
+      </SafeAreaView>
+    );
   }
 
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.scroll}>
-      <Text style={styles.section}>跨境交通購票</Text>
-      {links.map((l) => (
-        <Pressable key={l.id} style={styles.card} onPress={() => openInApp(l.url)}>
-          <Text style={styles.name}>{l.name}</Text>
-          <Text style={styles.desc}>{l.desc}</Text>
-        </Pressable>
-      ))}
+    <SafeAreaView style={styles.fill}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={styles.heading}>交通與支付工具</Text>
+        <Text style={styles.hint}>點擊在 App 內開啟；若空白請用「系統瀏覽器」</Text>
 
-      <Text style={styles.section}>交通卡 / Wallet</Text>
-      {wallet.map((w) => (
-        <Pressable key={w.id} style={styles.card} onPress={() => openInApp(w.url)}>
-          <Text style={styles.name}>{w.title}</Text>
-          <Text style={styles.desc}>{w.body}</Text>
-        </Pressable>
-      ))}
+        <Text style={styles.section}>跨境交通購票</Text>
+        {links.map((l) => (
+          <ListRow
+            key={l.id}
+            title={l.name}
+            subtitle={l.desc}
+            onPress={() => openInAppBrowser(router, l.url, l.name)}
+          />
+        ))}
 
-      <Text style={styles.section}>eSIM（App 內開啟，不跳外部瀏覽器）</Text>
-      {esim.map((e) => (
-        <Pressable
-          key={e.name}
-          style={styles.card}
-          onPress={() => openInApp(e.url)}
-        >
-          <Text style={styles.name}>{e.name}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+        <Text style={styles.section}>交通卡 / Apple Wallet</Text>
+        {wallet.map((w) => (
+          <ListRow
+            key={w.id}
+            title={w.title}
+            subtitle={w.body}
+            onPress={() => openInAppBrowser(router, w.url, w.title)}
+          />
+        ))}
+
+        <Text style={styles.section}>eSIM / 數據卡</Text>
+        {esim.map((e) => (
+          <ListRow
+            key={e.name}
+            title={e.name}
+            onPress={() => openInAppBrowser(router, e.url, e.name)}
+          />
+        ))}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
+  loadingText: { marginTop: 12, color: colors.muted },
   scroll: { padding: 16, paddingBottom: 40 },
-  section: { fontWeight: "700", fontSize: 16, marginTop: 12, marginBottom: 8 },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 8,
-  },
-  name: { fontWeight: "700" },
-  desc: { color: colors.muted, marginTop: 4, fontSize: 13 },
+  heading: { fontSize: 22, fontWeight: "800" },
+  hint: { color: colors.muted, marginTop: 4, marginBottom: 12 },
+  section: { fontWeight: "700", fontSize: 16, marginTop: 16, marginBottom: 8 },
 });

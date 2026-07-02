@@ -12,7 +12,15 @@ model User {
   email     String   @unique
   name      String?
   image     String?
+  gender    String?
+  age       Int?
   googleId  String?  @unique
+  passwordHash String?
+  favoriteFriends Json @default("[]")
+  lastLoginDay String?
+  loginStreak Int @default(0)
+  loginDays Json @default("[]")
+  totalLoginDays Int @default(0)
   createdAt DateTime @default(now())
   posts     CommunityPost[]
   reports   BorderReport[]

@@ -28,18 +28,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid body" }, { status: 400 });
     }
 
-    const report = await prisma.borderReport.create({
-      data: {
-        userId: user.id,
-        portCode: parsed.data.portCode,
-        level: parsed.data.level,
-        note: parsed.data.note,
-        lat: parsed.data.lat,
-        lng: parsed.data.lng,
-      },
+    const existing = await prisma.borderReport.findFirst({
+      where: { userId: user.id, portCode: parsed.data.portCode },
+      orderBy: { createdAt: "desc" },
     });
 
-    return NextResponse.json({ ok: true, report });
+    const report = existing
+      ? await prisma.borderReport.update({
+          where: { id: existing.id },
+          data: {
+            level: parsed.data.level,
+            note: parsed.data.note,
+            lat: parsed.data.lat,
+            lng: parsed.data.lng,
+            createdAt: new Date(),
+          },
+        })
+      : await prisma.borderReport.create({
+          data: {
+            userId: user.id,
+            portCode: parsed.data.portCode,
+            level: parsed.data.level,
+            note: parsed.data.note,
+            lat: parsed.data.lat,
+            lng: parsed.data.lng,
+          },
+        });
+
+    return NextResponse.json({ ok: true, report, updated: Boolean(existing) });
   } catch (e) {
     console.error("border report", e);
     return NextResponse.json(

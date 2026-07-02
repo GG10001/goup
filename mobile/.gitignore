@@ -29,6 +29,9 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+google-play-service-account.json
+upload_certificate.pem
+@goupadmins-team__goup*.jks
 
 # local env files
 .env*.local

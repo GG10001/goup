@@ -24,8 +24,21 @@ export async function GET(req: Request) {
     }
   }
 
+  const liveCount = items.filter((r) => r.source !== "seed").length;
+  const primarySource =
+    liveCount > 0 ? items.find((r) => r.source !== "seed")?.source ?? "live" : "seed";
+
   return NextResponse.json({
     restaurants: items,
     updatedAt: new Date().toISOString(),
+    meta: {
+      primarySource,
+      liveCount,
+      total: items.length,
+      label:
+        liveCount > 0
+          ? `真實 API（${primarySource}）· ${liveCount} 間`
+          : "參考數據（API 暫不可用時顯示）",
+    },
   });
 }

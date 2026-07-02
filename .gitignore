@@ -8,3 +8,4 @@ mobile/.expo
 dist
 *.log
 .DS_Store
+.vercel

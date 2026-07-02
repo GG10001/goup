@@ -1,10 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import Constants from "expo-constants";
-
-export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL ??
-  Constants.expoConfig?.extra?.apiUrl ??
-  "http://localhost:3000";
+import { getApiUrl } from "@/lib/api-url";
 
 const TOKEN_KEY = "cbl_auth_token";
 
@@ -42,22 +37,65 @@ async function parseError(res: Response) {
   }
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { headers: await headers() });
-  if (!res.ok) {
-    throw new Error(await parseError(res));
+function apiErrorMessage(err: unknown): string {
+  if (err instanceof TypeError) {
+    const base = getApiUrl();
+    return (
+      `無法連接 API（${base}）\n\n` +
+      "請確認：\n" +
+      "1. 專案根目錄已執行 npm run dev\n" +
+      "2. 手機與 Mac 同一 Wi‑Fi\n" +
+      "3. 手機瀏覽器能打開 " +
+      base +
+      "/api/health"
+    );
   }
-  return res.json() as Promise<T>;
+  return err instanceof Error ? err.message : "網絡錯誤";
+}
+
+export async function apiGet<T>(path: string): Promise<T> {
+  const base = getApiUrl();
+  try {
+    const res = await fetch(`${base}${path}`, { headers: await headers() });
+    if (!res.ok) {
+      throw new Error(await parseError(res));
+    }
+    return res.json() as Promise<T>;
+  } catch (e) {
+    throw new Error(apiErrorMessage(e));
+  }
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method: "POST",
-    headers: await headers(),
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(await parseError(res));
+  const base = getApiUrl();
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: await headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(await parseError(res));
+    }
+    return res.json() as Promise<T>;
+  } catch (e) {
+    throw new Error(apiErrorMessage(e));
   }
-  return res.json() as Promise<T>;
+}
+
+export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  const base = getApiUrl();
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: "PATCH",
+      headers: await headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(await parseError(res));
+    }
+    return res.json() as Promise<T>;
+  } catch (e) {
+    throw new Error(apiErrorMessage(e));
+  }
 }
